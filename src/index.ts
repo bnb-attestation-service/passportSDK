@@ -1,5 +1,6 @@
 
-export * from './hook/useAttestation';
+export * from './hooks/useAttestation';
+export * from './hooks/useAttestationQueries';
 
 
 

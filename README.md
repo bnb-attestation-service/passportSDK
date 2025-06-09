@@ -1,89 +1,192 @@
 # BAS SDK
 
-BAS SDK is a toolkit designed for blockchain interaction, providing a set of React hooks and utilities for seamless integration with blockchain networks.
+A comprehensive toolkit for blockchain interaction, providing React hooks and utilities for seamless integration with blockchain networks.
 
 ## Features
 
-- Wallet connection and management
-- Smart contract interaction
-- Error handling and parsing
-- TypeScript support
-- React hooks for easy integration
+- 🔗 Wallet Connection & Management
+- 🔄 Network Switching (Mainnet/Testnet)
+- 📝 Smart Contract Interaction
+- 🛡️ Comprehensive Error Handling
+- 📦 TypeScript Support
+- ⚛️ React Hooks
+- 🔍 Transaction Status Tracking
 
 ## Installation
 
 ```bash
+# Using npm
 npm install bas-sdk
-# or
+
+# Using yarn
 yarn add bas-sdk
+
+# Using pnpm
+pnpm add bas-sdk
 ```
 
-## Usage
+## Quick Start
 
-### Basic Usage
-
-```tsx
+```typescript
 import { usePassportAttention } from 'bas-sdk';
 
 function YourComponent() {
-    const {
-        handleMint,
-        isLoading,
-        account,
-        connect,
-        isConnected
-    } = usePassportAttention({
-        address: '0x...', // Your contract address
-        inviteCode: 123,
-        env: 'testnet'
-    });
+  const {
+    connect,
+    handleMint,
+    isLoading,
+    account,
+    currentNetwork,
+    isCorrectNetwork,
+    isConnected,
+    txHash,
+    isConfirmed
+  } = usePassportAttention({
+    inviteCode: 123,  // Invite code
+    env: 'mainnet'    // 'mainnet' or 'testnet'
+  });
 
-    return (
+  // Handle wallet connection
+  const handleConnect = async () => {
+    try {
+      await connect();
+    } catch (error) {
+      console.error('Connection failed:', error);
+    }
+  };
+
+  // Handle minting
+  const handleMintPassport = async () => {
+    try {
+      const receipt = await handleMint('passport');
+      console.log('Mint successful:', receipt);
+    } catch (error) {
+      console.error('Mint failed:', error);
+    }
+  };
+
+  return (
+    <div>
+      {!isConnected ? (
+        <button onClick={handleConnect}>Connect Wallet</button>
+      ) : !isCorrectNetwork ? (
         <div>
-            {!isConnected ? (
-                <button onClick={connect}>Connect Wallet</button>
-            ) : (
-                <button onClick={() => handleMint('basic')}>
-                    Mint Passport
-                </button>
-            )}
+          <p>Please switch to {env} network</p>
+          <button onClick={handleConnect}>Switch Network</button>
         </div>
-    );
-}
-```
-
-### Error Handling
-
-The SDK provides comprehensive error handling for both transaction and contract errors:
-
-```tsx
-try {
-    await handleMint('basic');
-} catch (error) {
-    console.error('Minting failed:', error.message);
+      ) : (
+        <button 
+          onClick={handleMintPassport}
+          disabled={isLoading}
+        >
+          {isLoading ? 'Processing...' : 'Mint Passport'}
+        </button>
+      )}
+      
+      {txHash && (
+        <p>Transaction Hash: {txHash}</p>
+      )}
+      
+      {isConfirmed && (
+        <p>Transaction confirmed!</p>
+      )}
+    </div>
+  );
 }
 ```
 
 ## API Documentation
 
-### Hooks
+### usePassportAttention Hook
 
-#### usePassportAttention
+A React hook for handling wallet connection, network switching, and passport minting operations. The hook automatically uses the currently connected wallet address for all operations.
 
-A hook for handling passport minting operations.
+#### Parameters
 
-```tsx
-const {
-    handleMint,    // Function to handle minting
-    isLoading,     // Loading state
-    account,       // Connected account address
-    connect,       // Function to connect wallet
-    isConnected    // Connection state
-} = usePassportAttention({
-    address: string;    // Contract address
-    inviteCode: number; // Invite code
-    env?: 'mainnet' | 'testnet'; // Environment
-});
+```typescript
+interface UsePassportAttentionProps {
+  inviteCode: number;   // Invite code
+  env?: 'mainnet' | 'testnet';  // Environment type (default: 'testnet')
+}
+```
+
+#### Return Value
+
+```typescript
+interface UsePassportAttentionReturn {
+  // Connection state
+  isConnected: boolean;        // Whether wallet is connected
+  account: string | null;      // Connected account address
+  currentNetwork: string;      // Current network ('mainnet', 'testnet', or 'unknown')
+  isCorrectNetwork: boolean;   // Whether connected to the correct network
+  
+  // Loading states
+  loaded: boolean;             // Whether iframe is loaded
+  isLoading: boolean;          // Whether any operation is in progress
+  
+  // Transaction states
+  txHash: string | null;       // Current transaction hash
+  isConfirmed: boolean;        // Whether transaction is confirmed
+  
+  // Methods
+  connect: () => Promise<string>;  // Connect wallet and switch network
+  handleMint: (type: string) => Promise<any>;  // Handle minting process
+}
+```
+
+#### Methods
+
+##### connect()
+Connects the wallet and switches to the specified network. Returns the connected account address.
+
+```typescript
+const connect = async () => {
+  try {
+    const account = await connect();
+    console.log('Connected account:', account);
+  } catch (error) {
+    console.error('Connection failed:', error);
+  }
+};
+```
+
+##### handleMint(type: string)
+Handles the minting process for the specified type using the currently connected wallet address.
+
+```typescript
+const handleMintPassport = async () => {
+  try {
+    const receipt = await handleMint('passport');
+    console.log('Mint successful:', receipt);
+  } catch (error) {
+    console.error('Mint failed:', error);
+  }
+};
+```
+
+#### Error Handling
+
+The hook provides comprehensive error handling for various scenarios:
+
+- Wallet not installed
+- Network switching failures
+- Transaction rejections
+- Contract interaction errors
+
+Example error handling:
+
+```typescript
+try {
+  await connect();
+} catch (error: any) {
+  if (error.code === 4001) {
+    console.error('User rejected the connection');
+  } else if (error.code === 4902) {
+    console.error('Network not found');
+  } else {
+    console.error('Connection error:', error);
+  }
+}
 ```
 
 ## Development
@@ -91,32 +194,27 @@ const {
 ### Prerequisites
 
 - Node.js >= 14
-- Yarn or npm
+- npm or yarn
 
 ### Setup
 
-1. Clone the repository:
-```bash
-git clone https://github.com/your-username/bas-sdk.git
-cd bas-sdk
-```
-
+1. Clone the repository
 2. Install dependencies:
-```bash
-yarn install
-```
+   ```bash
+   npm install
+   ```
+3. Start development server:
+   ```bash
+   npm run dev
+   ```
 
-3. Start development:
-```bash
-yarn dev
-```
+### Available Scripts
 
-### Scripts
-
-- `yarn build` - Build the package
-- `yarn test` - Run tests
-- `yarn lint` - Run linter
-- `yarn format` - Format code
+- `npm run build` - Build the project
+- `npm run dev` - Start development server
+- `npm run test` - Run tests
+- `npm run lint` - Run linter
+- `npm run format` - Format code
 
 ## Contributing
 
@@ -125,6 +223,12 @@ yarn dev
 3. Commit your changes (`git commit -m 'Add some amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
+
+## Support
+
+- Documentation: [Link to documentation]
+- Community Support: [Link to community]
+- Issue Tracking: [Link to issues]
 
 ## License
 

@@ -6,6 +6,34 @@ import {Contract, BrowserProvider, Eip1193Provider} from 'ethers';
 import { parseContractError } from '../constants/errorCodes';
 
 /**
+ * Network configuration
+ */
+const NETWORKS = {
+    mainnet: {
+        chainId: '0x38', // 56 in hex
+        chainName: 'BNB Smart Chain',
+        nativeCurrency: {
+            name: 'BNB',
+            symbol: 'BNB',
+            decimals: 18
+        },
+        rpcUrls: ['https://bsc-dataseed.binance.org/'],
+        blockExplorerUrls: ['https://bscscan.com/']
+    },
+    testnet: {
+        chainId: '0x61', // 97 in hex
+        chainName: 'BNB Smart Chain Testnet',
+        nativeCurrency: {
+            name: 'BNB',
+            symbol: 'BNB',
+            decimals: 18
+        },
+        rpcUrls: ['https://data-seed-prebsc-1-s1.bnbchain.org:8545'],
+        blockExplorerUrls: ['https://testnet.bscscan.com']
+    }
+};
+
+/**
  * Wallet provider interface
  * @interface WalletProvider
  * @property {boolean} [isMetaMask] - Whether it's a MetaMask wallet
@@ -53,18 +81,6 @@ declare global {
 }
 
 /**
- * BSC Testnet configuration parameters
- * @constant
- */
-const BSC_TESTNET_PARAMS = {
-    chainId: '0x61',
-    chainName: 'Binance Smart Chain Testnet',
-    rpcUrls: ['https://data-seed-prebsc-1-s1.bnbchain.org:8545'],
-    nativeCurrency: {name: 'Binance Coin', symbol: 'tBNB', decimals: 18},
-    blockExplorerUrls: ['https://testnet.bscscan.com']
-};
-
-/**
  * Get injected wallet provider
  * Checks in order: MetaMask, OKX, BitKeep, Bitget, TokenPocket, generic ethereum
  * 
@@ -81,28 +97,28 @@ function getInjectedProvider(): WalletProvider | null {
 }
 
 /**
- * Switch to BSC Testnet
- * If chain doesn't exist, attempt to add it
- * 
+ * Switch to specified network
  * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
  * @throws {Error} When switching or adding chain fails
  */
-async function switchToBscTestnet(provider: WalletProvider): Promise<void> {
+async function switchToNetwork(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
     try {
         await provider.request({
             method: 'wallet_switchEthereumChain',
-            params: [{chainId: BSC_TESTNET_PARAMS.chainId}]
+            params: [{chainId: networkConfig.chainId}]
         });
     } catch (switchError: any) {
         if (switchError.code === 4902) {
             try {
                 await provider.request({
                     method: 'wallet_addEthereumChain',
-                    params: [BSC_TESTNET_PARAMS]
+                    params: [networkConfig]
                 });
             } catch (addError: any) {
-                console.error('Failed to add BSC Testnet:', addError);
-                throw new Error('Failed to add Binance Smart Chain Testnet. Please add it manually in your wallet.');
+                console.error(`Failed to add ${env} network:`, addError);
+                throw new Error(`Failed to add ${env} network. Please add it manually in your wallet.`);
             }
         } else {
             console.error('Failed to switch chain:', switchError);
@@ -120,12 +136,10 @@ type EnvType = 'mainnet' | 'testnet';
 /**
  * usePassportAttention Hook input parameters
  * @interface UsePassportAttentionProps
- * @property {string} address - Contract address
  * @property {number} inviteCode - Invite code
  * @property {EnvType} [env='testnet'] - Environment type
  */
 interface UsePassportAttentionProps {
-    address: string;
     inviteCode: number;
     env?: EnvType;
 }
@@ -142,6 +156,11 @@ interface UsePassportAttentionProps {
  * @property {boolean} isConfirmed - Whether transaction is confirmed
  * @property {Function} connect - Function to connect wallet
  * @property {boolean} isConnected - Whether wallet is connected
+ * @property {string} currentNetwork - Currently connected network
+ * @property {boolean} isCorrectNetwork - Whether the connected network is correct
+ * @property {Function} onAccountChange - Callback for account changes
+ * @property {Function} onNetworkChange - Callback for network changes
+ * @property {Function} onDisconnect - Callback for wallet disconnection
  */
 interface UsePassportAttentionReturn {
     loaded: boolean;
@@ -153,6 +172,11 @@ interface UsePassportAttentionReturn {
     isConfirmed: boolean;
     connect: () => Promise<string>;
     isConnected: boolean;
+    currentNetwork: string;
+    isCorrectNetwork: boolean;
+    onAccountChange: (callback: (account: string | null) => void) => void;
+    onNetworkChange: (callback: (network: string) => void) => void;
+    onDisconnect: (callback: () => void) => void;
 }
 
 /**
@@ -170,13 +194,11 @@ interface UsePassportAttentionReturn {
  *   connect,
  *   isConnected
  * } = usePassportAttention({
- *   address: '0x...',
  *   inviteCode: 123,
  *   env: 'testnet'
  * });
  */
 export function usePassportAttention({
-    address,
     inviteCode,
     env = 'testnet'
 }: UsePassportAttentionProps): UsePassportAttentionReturn {
@@ -190,14 +212,29 @@ export function usePassportAttention({
     const [txHash, setTxHash] = useState<string | null>(null);
     const [isConfirming, setIsConfirming] = useState(false);
     const [isConfirmed, setIsConfirmed] = useState(false);
+    const [currentNetwork, setCurrentNetwork] = useState<string>('');
+    const [isCorrectNetwork, setIsCorrectNetwork] = useState(false);
+    const accountChangeCallbacks = useRef<((account: string | null) => void)[]>([]);
+    const networkChangeCallbacks = useRef<((network: string) => void)[]>([]);
+    const disconnectCallbacks = useRef<(() => void)[]>([]);
 
-    // Initialize web3
+    // Initialize web3 and check network
     useEffect(() => {
         const provider = getInjectedProvider();
         if (provider && !web3) {
             setWeb3(new Web3(provider as any));
+            
+            // Check current network
+            provider.request({ method: 'eth_chainId' })
+                .then((chainId: string) => {
+                    const isMainnet = chainId === NETWORKS.mainnet.chainId;
+                    const isTestnet = chainId === NETWORKS.testnet.chainId;
+                    setCurrentNetwork(isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown');
+                    setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
+                })
+                .catch(console.error);
         }
-    }, [web3]);
+    }, [web3, env]);
 
     // Listen for account and chain changes
     useEffect(() => {
@@ -206,13 +243,40 @@ export function usePassportAttention({
 
         const handleAccountsChanged = (accounts: string[]) => {
             console.log('Accounts changed:', accounts);
-            setAccount(accounts[0] || null);
+            const newAccount = accounts[0] || null;
+            setAccount(newAccount);
+            
+            // Notify all account change callbacks
+            accountChangeCallbacks.current.forEach(callback => {
+                try {
+                    callback(newAccount);
+                } catch (error) {
+                    console.error('Error in account change callback:', error);
+                }
+            });
+
             const currentProvider = getInjectedProvider();
             if (currentProvider) setWeb3(new Web3(currentProvider));
         };
 
         const handleChainChanged = (chainId: string) => {
             console.log('Chain changed:', chainId);
+            const isMainnet = chainId === NETWORKS.mainnet.chainId;
+            const isTestnet = chainId === NETWORKS.testnet.chainId;
+            const newNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
+            
+            setCurrentNetwork(newNetwork);
+            setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
+            
+            // Notify all network change callbacks
+            networkChangeCallbacks.current.forEach(callback => {
+                try {
+                    callback(newNetwork);
+                } catch (error) {
+                    console.error('Error in network change callback:', error);
+                }
+            });
+            
             const currentProvider = getInjectedProvider();
             if (currentProvider) setWeb3(new Web3(currentProvider));
         };
@@ -221,15 +285,54 @@ export function usePassportAttention({
             console.log('Disconnected:', error);
             setAccount(null);
             setWeb3(null);
+            setCurrentNetwork('');
+            setIsCorrectNetwork(false);
+            
+            // Notify all disconnect callbacks
+            disconnectCallbacks.current.forEach(callback => {
+                try {
+                    callback();
+                } catch (error) {
+                    console.error('Error in disconnect callback:', error);
+                }
+            });
         };
 
-        // Get initial account
+        // Get initial account and chain
         if (!account) {
-            provider.request({method: 'eth_accounts'})
-                .then((accounts: string[]) => {
-                    if (accounts?.length > 0) setAccount(accounts[0]);
-                })
-                .catch(console.error);
+            Promise.all([
+                provider.request({method: 'eth_accounts'}),
+                provider.request({method: 'eth_chainId'})
+            ]).then(([accounts, chainId]: [string[], string]) => {
+                if (accounts?.length > 0) {
+                    const newAccount = accounts[0];
+                    setAccount(newAccount);
+                    // Notify initial account
+                    accountChangeCallbacks.current.forEach(callback => {
+                        try {
+                            callback(newAccount);
+                        } catch (error) {
+                            console.error('Error in initial account callback:', error);
+                        }
+                    });
+                }
+                
+                const isMainnet = chainId === NETWORKS.mainnet.chainId;
+                const isTestnet = chainId === NETWORKS.testnet.chainId;
+                const newNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
+                
+                setCurrentNetwork(newNetwork);
+                setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
+                
+                // Notify initial network
+                networkChangeCallbacks.current.forEach(callback => {
+                    try {
+                        callback(newNetwork);
+                    } catch (error) {
+                        console.error('Error in initial network callback:', error);
+                    }
+                });
+            }).catch(console.error);
         }
 
         provider.on('accountsChanged', handleAccountsChanged);
@@ -241,14 +344,40 @@ export function usePassportAttention({
             provider.removeListener('chainChanged', handleChainChanged);
             provider.removeListener('disconnect', handleDisconnect);
         };
-    }, [web3, account]);
+    }, [web3, account, env]);
+
+    // Add automatic network check and switch functionality
+    useEffect(() => {
+        const checkAndSwitchNetwork = async () => {
+            const provider = getInjectedProvider();
+            if (!provider) return;
+
+            try {
+                // Check current network
+                const chainId = await provider.request({ method: 'eth_chainId' });
+                const isMainnet = chainId === NETWORKS.mainnet.chainId;
+                const isTestnet = chainId === NETWORKS.testnet.chainId;
+                const currentNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
+                
+                // If network doesn't match, switch automatically
+                if (currentNetwork !== env) {
+                    console.log(`Switching from ${currentNetwork} to ${env} network`);
+                    await switchToNetwork(provider, env);
+                }
+            } catch (error) {
+                console.error('Error checking/switching network:', error);
+            }
+        };
+
+        // If wallet is connected, check and switch network
+        if (account) {
+            checkAndSwitchNetwork();
+        }
+    }, [account, env]);
 
     /**
      * Connect wallet
      * Includes switching chain and requesting account
-     * 
-     * @returns {Promise<string>} Connected account address
-     * @throws {Error} When connection fails
      */
     const connect = useCallback(async (): Promise<string> => {
         const provider = getInjectedProvider();
@@ -257,16 +386,28 @@ export function usePassportAttention({
         }
 
         try {
-            await switchToBscTestnet(provider);
+            // Request accounts first
             const accounts = await provider.request({method: 'eth_requestAccounts'});
             
             if (!accounts?.length) {
                 throw new Error('No account found in your wallet. Please create or import an account.');
             }
 
+            // Set account
             setAccount(accounts[0]);
             if (!web3 || web3.currentProvider !== provider) {
                 setWeb3(new Web3(provider));
+            }
+
+            // Check and switch network
+            const chainId = await provider.request({ method: 'eth_chainId' });
+            const isMainnet = chainId === NETWORKS.mainnet.chainId;
+            const isTestnet = chainId === NETWORKS.testnet.chainId;
+            const currentNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
+            
+            if (currentNetwork !== env) {
+                console.log(`Switching from ${currentNetwork} to ${env} network`);
+                await switchToNetwork(provider, env);
             }
 
             return accounts[0];
@@ -277,7 +418,7 @@ export function usePassportAttention({
             }
             throw err;
         }
-    }, [web3]);
+    }, [web3, env]);
 
     // Listen for message events
     useEffect(() => {
@@ -307,11 +448,6 @@ export function usePassportAttention({
     /**
      * Call verification method
      * Sends message through iframe and waits for response
-     * 
-     * @template T
-     * @param {string} type - Verification type
-     * @returns {Promise<T>} Verification result
-     * @throws {Error} When call fails
      */
     const callVerify = useCallback(
         async <T = any>(type: string): Promise<T> => {
@@ -320,6 +456,9 @@ export function usePassportAttention({
             }
             if (!loaded) {
                 throw new Error('Iframe not loaded yet');
+            }
+            if (!account) {
+                throw new Error('No wallet connected');
             }
 
             const requestId = `req_${Date.now()}_${requestCounter.current++}`;
@@ -331,12 +470,12 @@ export function usePassportAttention({
 
                 pendingCalls.current[requestId] = {resolve, reject, timeoutId};
                 iframeRef.current!.contentWindow!.postMessage(
-                    {requestId, method: 'mint', args: [type, address, inviteCode]},
+                    {requestId, method: 'mint', args: [type, account, inviteCode]},
                     '*'
                 );
             });
         },
-        [loaded, iframeRef, address, inviteCode]
+        [loaded, iframeRef, account, inviteCode]
     );
 
     /**
@@ -402,10 +541,6 @@ export function usePassportAttention({
     /**
      * Handle minting process
      * Includes connecting wallet, verification, and minting
-     * 
-     * @param {string} type - Minting type
-     * @returns {Promise<any>} Transaction receipt
-     * @throws {Error} When minting process fails
      */
     const handleMint = async (type: string) => {
         setLoading(true);
@@ -436,6 +571,35 @@ export function usePassportAttention({
         }
     };
 
+    // Add callback registration methods
+    const onAccountChange = useCallback((callback: (account: string | null) => void) => {
+        accountChangeCallbacks.current.push(callback);
+        // Immediately call with current account if connected
+        if (account) {
+            try {
+                callback(account);
+            } catch (error) {
+                console.error('Error in account change callback:', error);
+            }
+        }
+    }, [account]);
+
+    const onNetworkChange = useCallback((callback: (network: string) => void) => {
+        networkChangeCallbacks.current.push(callback);
+        // Immediately call with current network
+        if (currentNetwork) {
+            try {
+                callback(currentNetwork);
+            } catch (error) {
+                console.error('Error in network change callback:', error);
+            }
+        }
+    }, [currentNetwork]);
+
+    const onDisconnect = useCallback((callback: () => void) => {
+        disconnectCallbacks.current.push(callback);
+    }, []);
+
     return {
         loaded,
         handleMint,
@@ -445,6 +609,11 @@ export function usePassportAttention({
         txHash,
         isConfirmed,
         connect,
-        isConnected: !!account
+        isConnected: !!account,
+        currentNetwork,
+        isCorrectNetwork,
+        onAccountChange,
+        onNetworkChange,
+        onDisconnect
     };
 }

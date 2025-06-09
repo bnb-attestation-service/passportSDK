@@ -16,7 +16,7 @@ export default {
         name: 'MyBundle',
     },
     context: 'window',
-    external: ['react', 'react-dom','wagmi','wagmi/actions','wagmi/chains','wagmi/codegen','wagmi/connectors','@tanstack/query-core','@tanstack/react-query','@rainbow-me/rainbowkit','ethers','web3','@web3-react/core','@ethersproject/providers','@ethersproject/contracts','@web3-react/metamask'],
+    external: ['react', 'react-dom','wagmi','wagmi/actions','wagmi/chains','wagmi/codegen','wagmi/connectors','@tanstack/query-core','@tanstack/react-query','@rainbow-me/rainbowkit','ethers','web3','@web3-react/core','@ethersproject/providers','@ethersproject/contracts','@web3-react/metamask','@web3-react/core'],
     plugins: [
         commonjs(),
         nodeResolve(),
