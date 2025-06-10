@@ -104,25 +104,275 @@ function getInjectedProvider(): WalletProvider | null {
  */
 async function switchToNetwork(provider: WalletProvider, env: EnvType): Promise<void> {
     const networkConfig = NETWORKS[env];
+    
     try {
+        // First try to switch to the network
+        try {
+            await provider.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: networkConfig.chainId }]
+            });
+            return; // If successful, return
+        } catch (switchError: any) {
+            // If the network is not added to the wallet
+            if (switchError.code === 4902) {
+                // Try to add the network
+                try {
+                    await provider.request({
+                        method: 'wallet_addEthereumChain',
+                        params: [networkConfig]
+                    });
+                    return; // If successful, return
+                } catch (addError: any) {
+                    console.error(`Failed to add ${env} network:`, addError);
+                    throw new Error(`Failed to add ${env} network. Please add it manually in your wallet.`);
+                }
+            }
+            
+            // If user rejected the request
+            if (switchError.code === 4001) {
+                throw new Error('User rejected the network switch request.');
+            }
+            
+            // For other errors, try alternative method
+            console.log('Trying alternative network switch method...');
+            
+            // Alternative method 1: Using window.ethereum
+            if (window.ethereum) {
+                try {
+                    await window.ethereum.request({
+                        method: 'wallet_switchEthereumChain',
+                        params: [{ chainId: networkConfig.chainId }]
+                    });
+                    return;
+                } catch (e) {
+                    console.log('Alternative method 1 failed:', e);
+                }
+            }
+            
+            // Alternative method 2: Using direct RPC call
+            try {
+                const web3 = new Web3(provider as any);
+                await web3.eth.requestAccounts();
+                await web3.eth.net.getId();
+                return;
+            } catch (e) {
+                console.log('Alternative method 2 failed:', e);
+            }
+            
+            // If all methods fail, throw the original error
+            throw switchError;
+        }
+    } catch (error: any) {
+        console.error('Network switch failed:', error);
+        
+        // Provide more specific error messages
+        if (error.code === 4001) {
+            throw new Error('User rejected the network switch request.');
+        } else if (error.code === 4902) {
+            throw new Error(`Please add ${env} network to your wallet manually.`);
+        } else if (error.code === -32002) {
+            throw new Error('Network switch request already pending. Please check your wallet.');
+        } else {
+            throw new Error(`Failed to switch network: ${error.message || 'Unknown error'}`);
+        }
+    }
+}
+
+/**
+ * Alternative network switch function using direct RPC calls
+ * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
+ */
+async function switchNetworkWithRPC(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
+    const web3 = new Web3(provider as any);
+    
+    try {
+        // Get current chain ID
+        const currentChainId = await web3.eth.getChainId();
+        const targetChainId = parseInt(networkConfig.chainId, 16);
+        
+        // If already on the correct network, return
+        if (currentChainId === targetChainId) {
+            return;
+        }
+        
+        // Try to switch network
         await provider.request({
             method: 'wallet_switchEthereumChain',
-            params: [{chainId: networkConfig.chainId}]
+            params: [{ chainId: networkConfig.chainId }]
         });
-    } catch (switchError: any) {
-        if (switchError.code === 4902) {
-            try {
-                await provider.request({
-                    method: 'wallet_addEthereumChain',
-                    params: [networkConfig]
-                });
-            } catch (addError: any) {
-                console.error(`Failed to add ${env} network:`, addError);
-                throw new Error(`Failed to add ${env} network. Please add it manually in your wallet.`);
+        
+        // Verify the switch was successful
+        const newChainId = await web3.eth.getChainId();
+        if (newChainId !== targetChainId) {
+            throw new Error('Network switch verification failed');
+        }
+    } catch (error: any) {
+        if (error.code === 4902) {
+            // Network not added, try to add it
+            await provider.request({
+                method: 'wallet_addEthereumChain',
+                params: [networkConfig]
+            });
+            
+            // Verify the network was added
+            const newChainId = await web3.eth.getChainId();
+            if (newChainId !== parseInt(networkConfig.chainId, 16)) {
+                throw new Error('Network addition verification failed');
             }
         } else {
-            console.error('Failed to switch chain:', switchError);
-            throw new Error('Failed to switch chain. Please switch manually in your wallet.');
+            throw error;
+        }
+    }
+}
+
+/**
+ * Switch to specified network using ethers.js
+ * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
+ */
+async function switchNetworkWithEthers(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
+    const ethersProvider = new BrowserProvider(provider);
+    
+    try {
+        // Get current network
+        const network = await ethersProvider.getNetwork();
+        const targetChainId = parseInt(networkConfig.chainId, 16);
+        
+        // If already on the correct network, return
+        if (network.chainId === BigInt(targetChainId)) {
+            return;
+        }
+        
+        // Try to switch network
+        await provider.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: networkConfig.chainId }]
+        });
+        
+        // Verify the switch was successful
+        const newNetwork = await ethersProvider.getNetwork();
+        if (newNetwork.chainId !== BigInt(targetChainId)) {
+            throw new Error('Network switch verification failed');
+        }
+    } catch (error: any) {
+        if (error.code === 4902) {
+            // Network not added, try to add it
+            await provider.request({
+                method: 'wallet_addEthereumChain',
+                params: [networkConfig]
+            });
+            
+            // Verify the network was added
+            const newNetwork = await ethersProvider.getNetwork();
+            if (newNetwork.chainId !== BigInt(parseInt(networkConfig.chainId, 16))) {
+                throw new Error('Network addition verification failed');
+            }
+        } else {
+            throw error;
+        }
+    }
+}
+
+/**
+ * Switch network using direct window.ethereum call
+ * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
+ */
+async function switchNetworkDirect(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
+    
+    try {
+        // Method 1: Using window.ethereum directly
+        if (window.ethereum) {
+            try {
+                await window.ethereum.request({
+                    method: 'wallet_switchEthereumChain',
+                    params: [{ chainId: networkConfig.chainId }]
+                });
+                return;
+            } catch (error: any) {
+                if (error.code === 4902) {
+                    await window.ethereum.request({
+                        method: 'wallet_addEthereumChain',
+                        params: [networkConfig]
+                    });
+                    return;
+                }
+                throw error;
+            }
+        }
+    } catch (error) {
+        console.error('Direct switch failed:', error);
+        throw error;
+    }
+}
+
+/**
+ * Switch network using sendAsync method
+ * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
+ */
+async function switchNetworkSendAsync(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
+    
+    return new Promise((resolve, reject) => {
+        if (!window.ethereum?.sendAsync) {
+            reject(new Error('sendAsync method not available'));
+            return;
+        }
+
+        window.ethereum.sendAsync({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: networkConfig.chainId }],
+            from: account || undefined
+        }, (error: any, response: any) => {
+            if (error) {
+                if (error.code === 4902) {
+                    // Try to add the network
+                    window.ethereum.sendAsync({
+                        method: 'wallet_addEthereumChain',
+                        params: [networkConfig],
+                        from: account || undefined
+                    }, (addError: any, addResponse: any) => {
+                        if (addError) {
+                            reject(addError);
+                        } else {
+                            resolve(addResponse);
+                        }
+                    });
+                } else {
+                    reject(error);
+                }
+            } else {
+                resolve(response);
+            }
+        });
+    });
+}
+
+/**
+ * Switch network using legacy send method
+ * @param {WalletProvider} provider - Wallet provider instance
+ * @param {EnvType} env - Environment type
+ */
+async function switchNetworkLegacy(provider: WalletProvider, env: EnvType): Promise<void> {
+    const networkConfig = NETWORKS[env];
+    
+    if (!window.ethereum?.send) {
+        throw new Error('Legacy send method not available');
+    }
+
+    try {
+        await window.ethereum.send('wallet_switchEthereumChain', [{ chainId: networkConfig.chainId }]);
+    } catch (error: any) {
+        if (error.code === 4902) {
+            await window.ethereum.send('wallet_addEthereumChain', [networkConfig]);
+        } else {
+            throw error;
         }
     }
 }
@@ -359,10 +609,37 @@ export function usePassportAttention({
                 const isTestnet = chainId === NETWORKS.testnet.chainId;
                 const currentNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
                 
-                // If network doesn't match, switch automatically
+                // If network doesn't match, try all switching methods
                 if (currentNetwork !== env) {
                     console.log(`Switching from ${currentNetwork} to ${env} network`);
-                    await switchToNetwork(provider, env);
+                    
+                    // Try all available methods in sequence
+                    const methods = [
+                        switchNetworkDirect,
+                        switchNetworkSendAsync,
+                        switchNetworkLegacy,
+                        switchNetworkWithEthers,
+                        switchToNetwork,
+                        switchNetworkWithRPC
+                    ];
+
+                    let lastError: Error | null = null;
+                    
+                    for (const method of methods) {
+                        try {
+                            await method(provider, env);
+                            console.log(`Successfully switched network using ${method.name}`);
+                            return;
+                        } catch (error: any) {
+                            console.log(`Method ${method.name} failed:`, error);
+                            lastError = error;
+                        }
+                    }
+
+                    // If all methods failed, throw the last error
+                    if (lastError) {
+                        throw lastError;
+                    }
                 }
             } catch (error) {
                 console.error('Error checking/switching network:', error);
