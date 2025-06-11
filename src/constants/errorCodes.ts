@@ -70,6 +70,9 @@ export const ERROR_CODES: Record<string, ErrorCode> = {
     '0x356680e3': { code: '0x356680e3', message: 'Invite code already used', type: 'invite' },
     '0x356680e4': { code: '0x356680e4', message: 'Invalid invite code owner', type: 'invite' },
     '0x356680e5': { code: '0x356680e5', message: 'Invite code quota exceeded', type: 'invite' },
+
+    // Custom Contract Errors
+    '0x4c6cd766': { code: '0x4c6cd766', message: 'Invalid attestation request or signature', type: 'contract' },
 };
 
 /**

@@ -1,35 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ethers } from 'ethers';
-import { useWeb3React } from '@web3-react/core';
+import { useWalletConnection, EnvType } from './useWalletConnection';
 import funcABI from '../abi/func_abi.json';
 
 /**
- * Network configuration
+ * Contract addresses for different environments
  */
-const NETWORKS = {
-    mainnet: {
-        chainId: '0x38', // 56 in hex
-        chainName: 'BNB Smart Chain',
-        nativeCurrency: {
-            name: 'BNB',
-            symbol: 'BNB',
-            decimals: 18
-        },
-        rpcUrls: ['https://bsc-dataseed.binance.org/'],
-        blockExplorerUrls: ['https://bscscan.com/']
-    },
-    testnet: {
-        chainId: '0x61', // 97 in hex
-        chainName: 'BNB Smart Chain Testnet',
-        nativeCurrency: {
-            name: 'BNB',
-            symbol: 'BNB',
-            decimals: 18
-        },
-        rpcUrls: ['https://data-seed-prebsc-1-s1.binance.org:8545/'],
-        blockExplorerUrls: ['https://testnet.bscscan.com/']
-    }
-};
+const CONTRACT_ADDRESSES = {
+    mainnet: '0x...', // 主网合约地址
+    testnet: '0x...'  // 测试网合约地址
+} as const;
 
 /**
  * Interface for attestation record
@@ -45,12 +25,7 @@ interface AttestationRecord {
  * Interface for the hook's props
  */
 interface UseAttestationQueriesProps {
-    contractAddress: string;
-    env?: 'mainnet' | 'testnet';
-    rpcUrls?: {
-        mainnet?: string;
-        testnet?: string;
-    };
+    env?: EnvType;
 }
 
 /**
@@ -67,13 +42,16 @@ interface UseAttestationQueriesReturn {
     userFinishedOneOfAttestationAfter: (user: string, schemas: string[], timestamp: number) => Promise<boolean>;
     
     // Network methods
-    switchNetwork: (network: 'mainnet' | 'testnet') => Promise<void>;
+    switchNetwork: (network: EnvType) => Promise<void>;
     currentNetwork: string;
     isCorrectNetwork: boolean;
     
     // State
     isLoading: boolean;
     error: Error | null;
+    account: string | null;
+    isConnected: boolean;
+    connect: () => Promise<string>;
 }
 
 /**
@@ -82,83 +60,26 @@ interface UseAttestationQueriesReturn {
  * @returns Object containing query methods and state
  */
 export function useAttestationQueries({
-    contractAddress,
     env = 'testnet',
-    rpcUrls
 }: UseAttestationQueriesProps): UseAttestationQueriesReturn {
-    const { library, account, chainId, activate } = useWeb3React();
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<Error | null>(null);
-    const [currentNetwork, setCurrentNetwork] = useState<string>('');
-    const [isCorrectNetwork, setIsCorrectNetwork] = useState(false);
 
-    // Update network configuration with custom RPC URLs if provided
-    const networkConfig = {
-        ...NETWORKS,
-        mainnet: rpcUrls?.mainnet ? { ...NETWORKS.mainnet, rpcUrls: [rpcUrls.mainnet] } : NETWORKS.mainnet,
-        testnet: rpcUrls?.testnet ? { ...NETWORKS.testnet, rpcUrls: [rpcUrls.testnet] } : NETWORKS.testnet
-    };
-
-    // Check and update network status
-    useEffect(() => {
-        if (chainId) {
-            const isMainnet = chainId === NETWORKS.mainnet.chainId;
-            const isTestnet = chainId === NETWORKS.testnet.chainId;
-            setCurrentNetwork(isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown');
-            setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
-        }
-    }, [chainId, env]);
+    const {
+        web3,
+        account,
+        currentNetwork,
+        isCorrectNetwork,
+        connect,
+        isConnected
+    } = useWalletConnection(env);
 
     // Create contract instance
     const getContract = useCallback(() => {
-        if (!library) throw new Error('Web3 provider not initialized');
-        return new ethers.Contract(contractAddress, funcABI, library);
-    }, [library, contractAddress]);
-
-    /**
-     * Switch to the specified network
-     */
-    const switchNetwork = useCallback(async (network: 'mainnet' | 'testnet') => {
-        try {
-            setIsLoading(true);
-            setError(null);
-
-            if (!library?.provider?.request) {
-                throw new Error('Provider does not support network switching');
-            }
-
-            const targetNetwork = networkConfig[network];
-            await library.provider.request({
-                method: 'wallet_switchEthereumChain',
-                params: [{ chainId: targetNetwork.chainId }]
-            });
-        } catch (err: any) {
-            // If the network is not added to the wallet, add it
-            if (err.code === 4902) {
-                try {
-                    await library.provider.request({
-                        method: 'wallet_addEthereumChain',
-                        params: [networkConfig[network]]
-                    });
-                } catch (addError) {
-                    setError(addError instanceof Error ? addError : new Error('Failed to add network'));
-                    throw addError;
-                }
-            } else {
-                setError(err instanceof Error ? err : new Error('Failed to switch network'));
-                throw err;
-            }
-        } finally {
-            setIsLoading(false);
-        }
-    }, [library, networkConfig]);
-
-    // Switch to the correct network when env changes
-    useEffect(() => {
-        if (library && !isCorrectNetwork) {
-            switchNetwork(env).catch(console.error);
-        }
-    }, [env, library, isCorrectNetwork, switchNetwork]);
+        if (!web3) throw new Error('Web3 provider not initialized');
+        const provider = new ethers.BrowserProvider(web3.currentProvider as any);
+        return new ethers.Contract(CONTRACT_ADDRESSES[env], funcABI, provider);
+    }, [web3, env]);
 
     /**
      * Get all attested schemas for a user
@@ -314,10 +235,15 @@ export function useAttestationQueries({
         userFinishedAllAttestationsAfter,
         userFinishedOneOfAttestation,
         userFinishedOneOfAttestationAfter,
-        switchNetwork,
+        switchNetwork: async (network: EnvType) => {
+            await connect();
+        },
         currentNetwork,
         isCorrectNetwork,
         isLoading,
-        error
+        error,
+        account,
+        isConnected,
+        connect
     };
 } 

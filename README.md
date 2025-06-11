@@ -16,19 +16,19 @@ A comprehensive toolkit for blockchain interaction, providing React hooks and ut
 
 ```bash
 # Using npm
-npm install bas-sdk
+npm install bnb-passport-attestation
 
 # Using yarn
-yarn add bas-sdk
+yarn add bnb-passport-attestation
 
 # Using pnpm
-pnpm add bas-sdk
+pnpm add bnb-passport-attestation
 ```
 
 ## Quick Start
 
 ```typescript
-import { usePassportAttention } from 'bas-sdk';
+import { usePassportAttention } from 'bnb-passport-attestation';
 
 function YourComponent() {
   const {
@@ -188,6 +188,113 @@ try {
   }
 }
 ```
+
+## Hooks
+
+### useAttestationQueries
+
+A React hook for querying attestation data with wallet connection and network switching capabilities.
+
+#### Features
+- Wallet connection management
+- Network switching
+- Attestation data querying
+- Account and network change event handling
+
+#### Usage
+
+```typescript
+import { useAttestationQueries } from 'bnb-passport-attestation';
+
+function MyComponent() {
+  const {
+    getUserAttestedSchemas,
+    getUserLastAttestationRecord,
+    isLoading,
+    account,
+    connect,
+    isConnected,
+    currentNetwork,
+    isCorrectNetwork
+  } = useAttestationQueries({
+    env: 'testnet' // or 'mainnet'
+  });
+
+  // Query user's attested schemas
+  const handleQuerySchemas = async () => {
+    try {
+      const schemas = await getUserAttestedSchemas(account!);
+      console.log('User attested schemas:', schemas);
+    } catch (error) {
+      console.error('Query failed:', error);
+    }
+  };
+
+  // Query user's last attestation record
+  const handleQueryLastRecord = async () => {
+    try {
+      const [record, exists] = await getUserLastAttestationRecord(account!, 'schemaId');
+      if (exists) {
+        console.log('Last attestation record:', record);
+      } else {
+        console.log('No attestation record found');
+      }
+    } catch (error) {
+      console.error('Query failed:', error);
+    }
+  };
+
+  return (
+    <div>
+      {!isConnected ? (
+        <button onClick={connect}>Connect Wallet</button>
+      ) : (
+        <div>
+          <p>Current Account: {account}</p>
+          <p>Current Network: {currentNetwork}</p>
+          <button onClick={handleQuerySchemas}>Query Attested Schemas</button>
+          <button onClick={handleQueryLastRecord}>Query Last Record</button>
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+#### Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| env | 'mainnet' \| 'testnet' | 'testnet' | Network environment |
+
+#### Return Value
+
+| Property | Type | Description |
+|----------|------|-------------|
+| getUserAttestedSchemas | (user: string) => Promise<string[]> | Get all attested schemas for a user |
+| getUserAttestedSchemasInGivenSchemaSet | (user: string, schemas: string[]) => Promise<string[]> | Get user's attested schemas within a given schema set |
+| getUserLastAttestationRecord | (user: string, schemaId: string) => Promise<[AttestationRecord, boolean]> | Get user's last attestation record |
+| userFinishedAllAttestation | (user: string, schemas: string[]) => Promise<boolean> | Check if user has completed all attestations |
+| userFinishedAllAttestationsAfter | (user: string, schemas: string[], timestamp: number) => Promise<boolean> | Check if user has completed all attestations after a timestamp |
+| userFinishedOneOfAttestation | (user: string, schemas: string[]) => Promise<boolean> | Check if user has completed at least one attestation |
+| userFinishedOneOfAttestationAfter | (user: string, schemas: string[], timestamp: number) => Promise<boolean> | Check if user has completed at least one attestation after a timestamp |
+| switchNetwork | (network: EnvType) => Promise<void> | Switch network |
+| currentNetwork | string | Current network |
+| isCorrectNetwork | boolean | Whether connected to the correct network |
+| isLoading | boolean | Loading state |
+| error | Error \| null | Error information |
+| account | string \| null | Currently connected account address |
+| isConnected | boolean | Whether wallet is connected |
+| connect | () => Promise<string> | Connect wallet |
+
+#### AttestationRecord Type
+
+| Property | Type | Description |
+|----------|------|-------------|
+| attestation_id | string | Attestation ID |
+| proof_hash | string | Proof hash |
+| timestamp | number | Timestamp |
+| _type | number | Attestation type |
 
 ## Development
 
