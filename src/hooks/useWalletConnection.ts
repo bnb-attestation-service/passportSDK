@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import Web3 from 'web3';
 import { NETWORKS } from '../constants/networks';
-import { useNetworkSwitch, EnvType } from './useNetworkSwitch';
+import { useNetworkSwitch, EnvType, WalletProvider } from './useNetworkSwitch';
 
-interface WalletProvider {
-    isMetaMask?: boolean;
-    isBitgetWallet?: boolean;
-    isTokenPocket?: boolean;
-    request: (args: { method: string; params?: any[] }) => Promise<any>;
-    on: (event: string, callback: (...args: any[]) => void) => void;
-    removeListener: (event: string, callback: (...args: any[]) => void) => void;
-}
+// Re-export EnvType and WalletProvider
+export type { EnvType, WalletProvider };
 
 declare global {
     interface Window {
@@ -19,15 +12,12 @@ declare global {
     }
 }
 
-// Re-export EnvType
-export type { EnvType };
-
 export function useWalletConnection(env: EnvType = 'testnet') {
-    const [web3, setWeb3] = useState<Web3 | null>(null);
     const [account, setAccount] = useState<string | null>(null);
     const [currentNetwork, setCurrentNetwork] = useState<string>('');
     const [isCorrectNetwork, setIsCorrectNetwork] = useState(false);
     const { switchToNetwork } = useNetworkSwitch();
+    const [provider, setProvider] = useState<WalletProvider | null>(null);
 
     const getInjectedProvider = useCallback((): WalletProvider | null => {
         if (window.ethereum?.isMetaMask) {
@@ -60,37 +50,34 @@ export function useWalletConnection(env: EnvType = 'testnet') {
 
     const connect = useCallback(async (): Promise<string> => {
         console.log('Attempting to connect wallet...');
-        const provider = getInjectedProvider();
-        if (!provider) {
+        const currentInjectedProvider = getInjectedProvider();
+        if (!currentInjectedProvider) {
             console.error('No provider found, throwing error.');
             throw new Error('Please install a wallet extension like MetaMask, OKX, Bitget, TokenPocket, etc.');
         }
 
         try {
             // Request accounts first
-            const accounts = await provider.request({method: 'eth_requestAccounts'});
+            const accounts = await currentInjectedProvider.request({method: 'eth_requestAccounts'});
             
             if (!accounts?.length) {
                 console.error('No account found after requesting accounts.');
                 throw new Error('No account found in your wallet. Please create or import an account.');
             }
 
-            // Set account
+            // Set account and provider
             setAccount(accounts[0]);
-            if (!web3 || web3.currentProvider !== provider) {
-                console.log('Initializing/re-initializing Web3 instance.');
-                setWeb3(new Web3(provider));
-            }
+            setProvider(currentInjectedProvider);
 
             // Check and switch network
-            const chainId = await provider.request({ method: 'eth_chainId' });
+            const chainId = await currentInjectedProvider.request({ method: 'eth_chainId' });
             const isMainnet = chainId === NETWORKS.mainnet.chainId;
             const isTestnet = chainId === NETWORKS.testnet.chainId;
-            const currentNetwork = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
+            const connectedNetworkName = isMainnet ? 'mainnet' : isTestnet ? 'testnet' : 'unknown';
             
-            if (currentNetwork !== env) {
-                console.log(`Switching from ${currentNetwork} to ${env} network`);
-                await switchToNetwork(provider, env);
+            if (connectedNetworkName !== env) {
+                console.log(`Switching from ${connectedNetworkName} to ${env} network`);
+                await switchToNetwork(currentInjectedProvider, env);
             }
 
             return accounts[0];
@@ -101,23 +88,17 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             }
             throw err;
         }
-    }, [web3, env, getInjectedProvider, switchToNetwork]);
+    }, [env, getInjectedProvider, switchToNetwork]);
 
     // Listen for account and chain changes
     useEffect(() => {
-        const provider = getInjectedProvider();
-        if (!provider) return;
+        const currentInjectedProvider = getInjectedProvider();
+        if (!currentInjectedProvider) return;
 
         const handleAccountsChanged = (accounts: string[]) => {
             console.log('Accounts changed:', accounts);
             const newAccount = accounts[0] || null;
             setAccount(newAccount);
-            
-            const currentProvider = getInjectedProvider();
-            if (currentProvider) {
-                console.log('Accounts changed, re-initializing Web3 instance.');
-                setWeb3(new Web3(currentProvider));
-            }
         };
 
         const handleChainChanged = (chainId: string) => {
@@ -128,18 +109,12 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             
             setCurrentNetwork(newNetwork);
             setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
-            
-            const currentProvider = getInjectedProvider();
-            if (currentProvider) {
-                console.log('Chain changed, re-initializing Web3 instance.');
-                setWeb3(new Web3(currentProvider));
-            }
         };
 
         const handleDisconnect = (error: any) => {
             console.log('Disconnected:', error);
             setAccount(null);
-            setWeb3(null);
+            setProvider(null);
             setCurrentNetwork('');
             setIsCorrectNetwork(false);
         };
@@ -148,20 +123,13 @@ export function useWalletConnection(env: EnvType = 'testnet') {
         if (!account) {
             console.log('Fetching initial account and chain.');
             Promise.all([
-                provider.request({method: 'eth_accounts'}),
-                provider.request({method: 'eth_chainId'})
+                currentInjectedProvider.request({method: 'eth_accounts'}),
+                currentInjectedProvider.request({method: 'eth_chainId'})
             ]).then(([accounts, chainId]: [string[], string]) => {
                 if (accounts?.length > 0) {
                     setAccount(accounts[0]);
                     console.log('Initial account set:', accounts[0]);
-                    // Also set web3 here if not already set
-                    if (!web3) {
-                        const currentProvider = getInjectedProvider();
-                        if (currentProvider) {
-                            console.log('Initial account found, initializing Web3 instance.');
-                            setWeb3(new Web3(currentProvider));
-                        }
-                    }
+                    setProvider(currentInjectedProvider);
                 }
                 
                 const isMainnet = chainId === NETWORKS.mainnet.chainId;
@@ -174,23 +142,24 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             }).catch(console.error);
         }
 
-        provider.on('accountsChanged', handleAccountsChanged);
-        provider.on('chainChanged', handleChainChanged);
-        provider.on('disconnect', handleDisconnect);
+        currentInjectedProvider.on('accountsChanged', handleAccountsChanged);
+        currentInjectedProvider.on('chainChanged', handleChainChanged);
+        currentInjectedProvider.on('disconnect', handleDisconnect);
 
         return () => {
-            provider.removeListener('accountsChanged', handleAccountsChanged);
-            provider.removeListener('chainChanged', handleChainChanged);
-            provider.removeListener('disconnect', handleDisconnect);
+            currentInjectedProvider.removeListener('accountsChanged', handleAccountsChanged);
+            currentInjectedProvider.removeListener('chainChanged', handleChainChanged);
+            currentInjectedProvider.removeListener('disconnect', handleDisconnect);
         };
-    }, [web3, account, env, getInjectedProvider]);
+    }, [account, env, getInjectedProvider]);
 
     return {
-        web3,
+        provider,
         account,
         currentNetwork,
         isCorrectNetwork,
         connect,
-        isConnected: !!account
+        isConnected: !!account,
+        switchToNetwork
     };
 } 

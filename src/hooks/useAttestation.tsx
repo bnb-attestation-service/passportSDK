@@ -1,8 +1,9 @@
 import {useEffect, useRef, useCallback, useState} from 'react';
-import Web3 from 'web3';
+import {ethers} from 'ethers';
 import {useCreate} from './useCreate';
 import {DEFAULT_MAIN_URL, DEFAULT_URL, TIME_OUT} from "../config";
 import { useWalletConnection, EnvType } from './useWalletConnection';
+import { ERROR_CODES } from '../constants/errorCodes';
 
 /**
  * Minting parameters interface
@@ -68,6 +69,7 @@ interface UsePassportAttentionReturn {
 // Add type declaration for window.ethereum
 declare global {
     interface Window {
+        // @ts-ignore
         ethereum: any;
     }
 }
@@ -92,9 +94,9 @@ declare global {
  * });
  */
 export function usePassportAttention({
-                                         inviteCode,
-                                         env = 'testnet'
-                                     }: UsePassportAttentionProps): UsePassportAttentionReturn {
+    inviteCode,
+    env = 'testnet'
+}: UsePassportAttentionProps): UsePassportAttentionReturn {
     const src = env === 'testnet' ? DEFAULT_URL : DEFAULT_MAIN_URL;
     const {iframeRef, loaded} = useCreate({timeout: TIME_OUT, src});
     const pendingCalls = useRef<Record<string, any>>({});
@@ -108,7 +110,7 @@ export function usePassportAttention({
     const disconnectCallbacks = useRef<(() => void)[]>([]);
 
     const {
-        web3,
+        provider,
         account,
         currentNetwork,
         isCorrectNetwork,
@@ -175,10 +177,11 @@ export function usePassportAttention({
     );
 
     /**
-     * Contract minting method using Web3.js
+     * Contract minting method using ethers.js
      */
     const mint = useCallback(
         async (mintArgs: MintArgs) => {
+            let ethersContract;
             if (!account) {
                 throw new Error('No wallet account connected. Please connect wallet.');
             }
@@ -187,18 +190,20 @@ export function usePassportAttention({
                 throw new Error('Contract call arguments are incorrect.');
             }
 
-            if (!web3) {
-                throw new Error('MetaMask or other Web3 wallet is not installed');
+            if (!provider) {
+                throw new Error('Ethers provider not initialized. MetaMask or other wallet is not installed or connected.');
             }
 
             setLoading(true);
 
             try {
-                // Use the shared Web3 instance
-                if (!web3) {
-                    throw new Error('Web3 instance not initialized');
-                }
+                // Get ethers provider and signer from web3 provider
+                const ethersProvider = new ethers.BrowserProvider(provider as any);
+                const signer = await ethersProvider.getSigner();
 
+                // Create ethers contract instance with signer
+                  ethersContract = new ethers.Contract(mintArgs.address, mintArgs.abi, signer);
+                
                 // Parse and validate the request structure
                 const [request, attestationType, inviteCode] = mintArgs.args;
 
@@ -207,104 +212,114 @@ export function usePassportAttention({
                     throw new Error('Invalid request structure');
                 }
 
-                // Create contract instance
-                const contract = new web3.eth.Contract(mintArgs.abi, mintArgs.address);
-
                 // Get current gas price
-                const gasPrice = await web3.eth.getGasPrice();
+                const feeData = await ethersProvider.getFeeData();
+                const gasPrice = feeData.gasPrice || BigInt(0); // Use gasPrice from feeData, fallback to 0
 
                 // Get account balance
-                const balance = await web3.eth.getBalance(account);
+                const balance = await ethersProvider.getBalance(account);
 
-                // Calculate transaction value in wei
-                const value = mintArgs.value+'';
+                // Calculate transaction value in wei (using ethers.js parseEther)
+                const value = (mintArgs.value) as any;
 
-                // Prepare transaction parameters
-                const txParams = {
+                // Prepare transaction overrides for ethers.js
+                const txOverrides: ethers.Overrides = {
                     from: account,
                     value: value
                 };
 
-                console.log('Minting args for estimation:', {
-                    abi: mintArgs.abi,
-                    address: mintArgs.address,
-                    functionName: mintArgs.functionName,
-                    args: { request, attestationType, inviteCode },
-                    txParams: txParams
-                });
 
                 // Get gas estimate with a reasonable gas limit
                 let gasEstimate;
                 try {
-                    gasEstimate = await contract.methods[mintArgs.functionName](
+                    // Use ethers contract to estimate gas
+                    gasEstimate = await ethersContract[mintArgs.functionName].estimateGas(
                         request,
                         attestationType,
-                        inviteCode
-                    ).estimateGas(txParams);
+                        inviteCode,
+                        txOverrides
+                    );
                 } catch (error: any) {
-                    console.error('Gas estimation failed:', error);
-                    // Use a default gas limit if estimation fails
-                    gasEstimate = 300000; // Default gas limit
+                    throw new Error(error)
+                    // let parsedError = null;
+                    // if (error.data && ethersContract.interface) {
+                    //     try {
+                    //         parsedError = ethersContract.interface.parseError(error.data);
+                    //     } catch (e) {
+                    //         console.log("Failed to parse estimation error data with ethers.js:", e);
+                    //     }
+                    // }
+                    //
+                    // if (parsedError) {
+                    //     throw new Error(`Transaction estimation failed: Contract reverted with ${parsedError.name}`);
+                    // } else {
+                    //     // Fallback for non-ethers errors or unparsed errors
+                    //     throw new Error(error.shortMessage || error.message || 'Gas estimation failed: Internal EVM error or insufficient funds for estimation.');
+                    // }
                 }
-                 console.log('Gas Estimate:', gasEstimate)
-                console.log('gasPrice:', gasPrice)
-                console.log('balance:', balance)
+                
+                console.log('Gas Estimate:', gasEstimate); // gasEstimate is BigInt
+                console.log('gasPrice:', gasPrice); // gasPrice is BigInt
+                console.log('balance:', balance); // balance is BigInt
 
                 // Calculate total cost (gas * gasPrice + value)
-                const totalCost = BigInt(gasEstimate) * BigInt(gasPrice) + BigInt(value);
-                console.log('totalCost:', totalCost)
+                const totalCost = gasEstimate * gasPrice + value;
+                console.log('totalCost:', totalCost); // totalCost is BigInt
 
                 // Check if user has enough balance
-                if (BigInt(balance) < totalCost) {
-                    throw new Error(`Insufficient funds. Required: ${web3.utils.fromWei(totalCost.toString(), 'ether')} ETH, Available: ${web3.utils.fromWei(balance, 'ether')} ETH`);
+                if (balance < totalCost) {
+                    throw new Error(`Insufficient funds. Required: ${ethers.formatEther(totalCost)} ETH, Available: ${ethers.formatEther(balance)} ETH`);
                 }
 
-                // Execute the transaction with gas estimate and price
-                const tx = await contract.methods[mintArgs.functionName](
+                // Execute the transaction with gas estimate and price using ethers.js
+                const txResponse = await ethersContract[mintArgs.functionName](
                     request,
                     attestationType,
-                    inviteCode
-                ).send({
-                    ...txParams,
-                    gas: Math.floor(Number(gasEstimate) * 1.1).toString(), // Add 10% buffer to gas estimate and convert to string
-                    gasPrice: gasPrice.toString()
-                });
+                    inviteCode,
+                    {
+                        ...txOverrides,
+                        gasLimit: Math.floor(Number(gasEstimate) * 1.1), // gasLimit expects number or BigIntish
+                        gasPrice: gasPrice // gasPrice expects BigInt or BigIntish
+                    }
+                );
 
-                console.log('Transaction hash:', tx.transactionHash);
-                setTxHash(tx.transactionHash);
+                console.log('Transaction response:', txResponse);
+                setTxHash(txResponse.hash); // ethers.js txResponse has .hash
                 setIsConfirming(true);
 
                 // Wait for transaction confirmation
-                const receipt = await web3.eth.getTransactionReceipt(tx.transactionHash);
-                console.log('Transaction receipt:', receipt);
+                const receipt = await txResponse.wait(); // ethers.js txResponse has .wait()
+                console.log('Transaction receipt:', receipt); // ethers.js receipt
                 setIsConfirming(false);
                 setIsConfirmed(true);
-                setLoading(false);
                 return receipt;
 
-            } catch (err: any) {
-                console.error('Mint transaction failed:', err);
+            } catch (error: any) {
+                // console.error("Minting failed:", err);
                 setLoading(false);
                 setIsConfirming(false);
-
-                // Enhanced error handling
-                let errorMessage = 'Transaction failed';
-                if (err.code === 4001) { // User rejected
-                    errorMessage = 'Transaction was rejected by user';
-                } else if (err.code === -32603) { // Insufficient funds
-                    errorMessage = 'Insufficient funds for transaction';
-                } else if (err.message?.includes('execution reverted')) {
-                    errorMessage = `Transaction failed: ${err.message}`;
-                } else if (err.message?.includes('gas required exceeds allowance')) {
-                    errorMessage = 'Transaction failed: Gas limit too low';
-                } else if (err.message?.includes('Insufficient funds')) {
-                    errorMessage = err.message;
+                setIsConfirmed(false);
+                // Handle specific error codes if needed, for now re-throw general error
+                let parsedError = null;
+                if (error.data && ethersContract && ethersContract.interface) {
+                    try {
+                        parsedError = ethersContract.interface.parseError(error.data);
+                    } catch (e) {
+                        console.log("Failed to parse estimation error data with ethers.js:", e);
+                    }
                 }
 
-                throw new Error(errorMessage);
+                if (parsedError) {
+                    throw new Error(`Transaction estimation failed: Contract reverted with ${parsedError.name}`);
+                } else {
+                    // Fallback for non-ethers errors or unparsed errors
+                    throw new Error(error.shortMessage || error.message || 'Gas estimation failed: Internal EVM error or insufficient funds for estimation.');
+                }
+            } finally {
+                setLoading(false);
             }
         },
-        [account, web3]
+        [account, provider]
     );
 
     /**

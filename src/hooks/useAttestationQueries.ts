@@ -66,20 +66,21 @@ export function useAttestationQueries({
     const [error, setError] = useState<Error | null>(null);
 
     const {
-        web3,
+        provider,
         account,
         currentNetwork,
         isCorrectNetwork,
         connect,
-        isConnected
+        isConnected,
+        switchToNetwork
     } = useWalletConnection(env);
 
     // Create contract instance
     const getContract = useCallback(() => {
-        if (!web3) throw new Error('Web3 provider not initialized');
-        const provider = new ethers.BrowserProvider(web3.currentProvider as any);
-        return new ethers.Contract(CONTRACT_ADDRESSES[env], funcABI, provider);
-    }, [web3, env]);
+        if (!provider) throw new Error('Ethers provider not initialized');
+        const ethersProvider = new ethers.BrowserProvider(provider as any);
+        return new ethers.Contract(CONTRACT_ADDRESSES[env], funcABI, ethersProvider);
+    }, [provider, env]);
 
     /**
      * Get all attested schemas for a user
@@ -88,6 +89,14 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -100,7 +109,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Get attested schemas for a user within a given schema set
@@ -112,6 +121,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -124,7 +140,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Get the last attestation record for a user and schema
@@ -136,6 +152,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -148,7 +171,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Check if user has completed all attestations
@@ -160,6 +183,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -172,7 +202,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Check if user has completed all attestations after a specific timestamp
@@ -185,6 +215,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -197,7 +234,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Check if user has completed at least one attestation
@@ -209,6 +246,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -221,7 +265,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     /**
      * Check if user has completed at least one attestation after a specific timestamp
@@ -234,6 +278,13 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            // Ensure wallet is connected before proceeding
+            if (!account) {
+                await connect();
+                if (!account) {
+                    throw new Error('Wallet not connected. Please connect your wallet to query data.');
+                }
+            }
             if (!ethers.isAddress(user)) {
                 throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
             }
@@ -246,7 +297,7 @@ export function useAttestationQueries({
         } finally {
             setIsLoading(false);
         }
-    }, [getContract]);
+    }, [getContract, account, connect]);
 
     return {
         getUserAttestedSchemas,
@@ -257,7 +308,10 @@ export function useAttestationQueries({
         userFinishedOneOfAttestation,
         userFinishedOneOfAttestationAfter,
         switchNetwork: async (network: EnvType) => {
-            await connect();
+            if (!provider) {
+                throw new Error('Wallet provider not initialized. Cannot switch network.');
+            }
+            await switchToNetwork(provider, network);
         },
         currentNetwork,
         isCorrectNetwork,

@@ -26,7 +26,7 @@ pnpm add bnb-passport-attestation
 ```
 
 ## Quick Start
-
+Supported `type` values: `kyc_binance`, `kyc_bithumb`, `kyc_upbit`, `kyc_coinbase`, `kyc_okx`, `kyc_bybit`.
 ```typescript
 import { usePassportAttention } from 'bnb-passport-attestation';
 
@@ -58,7 +58,7 @@ function YourComponent() {
   // Handle minting
   const handleMintPassport = async () => {
     try {
-      const receipt = await handleMint('passport');
+      const receipt = await handleMint('kyc_binance');
       console.log('Mint successful:', receipt);
     } catch (error) {
       console.error('Mint failed:', error);
@@ -152,11 +152,12 @@ const connect = async () => {
 
 ##### handleMint(type: string)
 Handles the minting process for the specified type using the currently connected wallet address.
+Supported `type` values: `kyc_binance`, `kyc_bithumb`, `kyc_upbit`, `kyc_coinbase`, `kyc_okx`, `kyc_bybit`.
 
 ```typescript
 const handleMintPassport = async () => {
   try {
-    const receipt = await handleMint('passport');
+    const receipt = await handleMint('kyc_okx');
     console.log('Mint successful:', receipt);
   } catch (error) {
     console.error('Mint failed:', error);
