@@ -7,8 +7,8 @@ import funcABI from '../abi/func_abi.json';
  * Contract addresses for different environments
  */
 const CONTRACT_ADDRESSES = {
-    mainnet: '0x...', // 主网合约地址
-    testnet: '0x...'  // 测试网合约地址
+    mainnet: '0x97F0Ed637276907dcecbE49Bf08464Bdc7E46734', // 主网合约地址
+    testnet: '0x63e7C33db44F3a14d27fd3E42B88FD8Cf6a5c953'  // 测试网合约地址
 } as const;
 
 /**
@@ -40,12 +40,12 @@ interface UseAttestationQueriesReturn {
     userFinishedAllAttestationsAfter: (user: string, schemas: string[], timestamp: number) => Promise<boolean>;
     userFinishedOneOfAttestation: (user: string, schemas: string[]) => Promise<boolean>;
     userFinishedOneOfAttestationAfter: (user: string, schemas: string[], timestamp: number) => Promise<boolean>;
-    
+
     // Network methods
     switchNetwork: (network: EnvType) => Promise<void>;
     currentNetwork: string;
     isCorrectNetwork: boolean;
-    
+
     // State
     isLoading: boolean;
     error: Error | null;
@@ -60,8 +60,8 @@ interface UseAttestationQueriesReturn {
  * @returns Object containing query methods and state
  */
 export function useAttestationQueries({
-    env = 'testnet',
-}: UseAttestationQueriesProps): UseAttestationQueriesReturn {
+                                          env = 'testnet',
+                                      }: UseAttestationQueriesProps): UseAttestationQueriesReturn {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<Error | null>(null);
 
@@ -88,6 +88,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const schemas = await contract.get_user_attested_schemas(user);
             return schemas;
@@ -109,6 +112,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const result = await contract.get_user_attested_schemas_in_given_schema_set(user, schemas);
             return result;
@@ -130,6 +136,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const [record, exists] = await contract.get_user_last_attestation_record(user, schemaId);
             return [record, exists];
@@ -151,6 +160,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const result = await contract.user_finished_all_attestation(user, schemas);
             return result;
@@ -173,6 +185,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const result = await contract.user_finished_all_attestations_after(user, schemas, timestamp);
             return result;
@@ -194,6 +209,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const result = await contract.user_finished_one_of_attestation(user, schemas);
             return result;
@@ -216,6 +234,9 @@ export function useAttestationQueries({
         try {
             setIsLoading(true);
             setError(null);
+            if (!ethers.isAddress(user)) {
+                throw new Error('Invalid user address format. Please provide a valid Ethereum address.');
+            }
             const contract = getContract();
             const result = await contract.user_finished_one_of_attestation_after(user, schemas, timestamp);
             return result;

@@ -12,6 +12,13 @@ interface WalletProvider {
     removeListener: (event: string, callback: (...args: any[]) => void) => void;
 }
 
+declare global {
+    interface Window {
+        okxwallet?: WalletProvider;
+        bitkeep?: WalletProvider;
+    }
+}
+
 // Re-export EnvType
 export type { EnvType };
 
@@ -23,18 +30,39 @@ export function useWalletConnection(env: EnvType = 'testnet') {
     const { switchToNetwork } = useNetworkSwitch();
 
     const getInjectedProvider = useCallback((): WalletProvider | null => {
-        if (window.ethereum?.isMetaMask) return window.ethereum;
-        if (window.okxwallet) return window.okxwallet;
-        if (window.bitkeep) return window.bitkeep;
-        if (window.ethereum?.isBitgetWallet) return window.ethereum;
-        if (window.ethereum?.isTokenPocket) return window.ethereum;
-        if (window.ethereum) return window.ethereum;
+        if (window.ethereum?.isMetaMask) {
+            console.log('Detected MetaMask provider.');
+            return window.ethereum;
+        }
+        if (window.okxwallet) {
+            console.log('Detected OKX Wallet provider.');
+            return window.okxwallet;
+        }
+        if (window.bitkeep) {
+            console.log('Detected BitKeep provider.');
+            return window.bitkeep;
+        }
+        if (window.ethereum?.isBitgetWallet) {
+            console.log('Detected Bitget Wallet provider.');
+            return window.ethereum;
+        }
+        if (window.ethereum?.isTokenPocket) {
+            console.log('Detected TokenPocket provider.');
+            return window.ethereum;
+        }
+        if (window.ethereum) {
+            console.log('Detected generic Ethereum provider.');
+            return window.ethereum;
+        }
+        console.log('No injected provider found.');
         return null;
     }, []);
 
     const connect = useCallback(async (): Promise<string> => {
+        console.log('Attempting to connect wallet...');
         const provider = getInjectedProvider();
         if (!provider) {
+            console.error('No provider found, throwing error.');
             throw new Error('Please install a wallet extension like MetaMask, OKX, Bitget, TokenPocket, etc.');
         }
 
@@ -43,12 +71,14 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             const accounts = await provider.request({method: 'eth_requestAccounts'});
             
             if (!accounts?.length) {
+                console.error('No account found after requesting accounts.');
                 throw new Error('No account found in your wallet. Please create or import an account.');
             }
 
             // Set account
             setAccount(accounts[0]);
             if (!web3 || web3.currentProvider !== provider) {
+                console.log('Initializing/re-initializing Web3 instance.');
                 setWeb3(new Web3(provider));
             }
 
@@ -84,7 +114,10 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             setAccount(newAccount);
             
             const currentProvider = getInjectedProvider();
-            if (currentProvider) setWeb3(new Web3(currentProvider));
+            if (currentProvider) {
+                console.log('Accounts changed, re-initializing Web3 instance.');
+                setWeb3(new Web3(currentProvider));
+            }
         };
 
         const handleChainChanged = (chainId: string) => {
@@ -97,7 +130,10 @@ export function useWalletConnection(env: EnvType = 'testnet') {
             setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
             
             const currentProvider = getInjectedProvider();
-            if (currentProvider) setWeb3(new Web3(currentProvider));
+            if (currentProvider) {
+                console.log('Chain changed, re-initializing Web3 instance.');
+                setWeb3(new Web3(currentProvider));
+            }
         };
 
         const handleDisconnect = (error: any) => {
@@ -110,12 +146,22 @@ export function useWalletConnection(env: EnvType = 'testnet') {
 
         // Get initial account and chain
         if (!account) {
+            console.log('Fetching initial account and chain.');
             Promise.all([
                 provider.request({method: 'eth_accounts'}),
                 provider.request({method: 'eth_chainId'})
             ]).then(([accounts, chainId]: [string[], string]) => {
                 if (accounts?.length > 0) {
                     setAccount(accounts[0]);
+                    console.log('Initial account set:', accounts[0]);
+                    // Also set web3 here if not already set
+                    if (!web3) {
+                        const currentProvider = getInjectedProvider();
+                        if (currentProvider) {
+                            console.log('Initial account found, initializing Web3 instance.');
+                            setWeb3(new Web3(currentProvider));
+                        }
+                    }
                 }
                 
                 const isMainnet = chainId === NETWORKS.mainnet.chainId;
@@ -124,6 +170,7 @@ export function useWalletConnection(env: EnvType = 'testnet') {
                 
                 setCurrentNetwork(newNetwork);
                 setIsCorrectNetwork(env === 'mainnet' ? isMainnet : isTestnet);
+                console.log('Initial network set:', newNetwork);
             }).catch(console.error);
         }
 

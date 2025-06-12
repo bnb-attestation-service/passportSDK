@@ -92,9 +92,9 @@ declare global {
  * });
  */
 export function usePassportAttention({
-    inviteCode,
-    env = 'testnet'
-}: UsePassportAttentionProps): UsePassportAttentionReturn {
+                                         inviteCode,
+                                         env = 'testnet'
+                                     }: UsePassportAttentionProps): UsePassportAttentionReturn {
     const src = env === 'testnet' ? DEFAULT_URL : DEFAULT_MAIN_URL;
     const {iframeRef, loaded} = useCreate({timeout: TIME_OUT, src});
     const pendingCalls = useRef<Record<string, any>>({});
@@ -108,6 +108,7 @@ export function usePassportAttention({
     const disconnectCallbacks = useRef<(() => void)[]>([]);
 
     const {
+        web3,
         account,
         currentNetwork,
         isCorrectNetwork,
@@ -186,19 +187,21 @@ export function usePassportAttention({
                 throw new Error('Contract call arguments are incorrect.');
             }
 
-            if (!window.ethereum) {
+            if (!web3) {
                 throw new Error('MetaMask or other Web3 wallet is not installed');
             }
 
             setLoading(true);
 
             try {
-                // Initialize Web3
-                const web3 = new Web3(window.ethereum);
-                
+                // Use the shared Web3 instance
+                if (!web3) {
+                    throw new Error('Web3 instance not initialized');
+                }
+
                 // Parse and validate the request structure
                 const [request, attestationType, inviteCode] = mintArgs.args;
-                
+
                 // Validate request structure
                 if (!request || typeof request !== 'object') {
                     throw new Error('Invalid request structure');
@@ -209,18 +212,26 @@ export function usePassportAttention({
 
                 // Get current gas price
                 const gasPrice = await web3.eth.getGasPrice();
-                
+
                 // Get account balance
                 const balance = await web3.eth.getBalance(account);
-                
+
                 // Calculate transaction value in wei
-                const value = mintArgs.value ? web3.utils.toWei(mintArgs.value.toString(), 'ether') : '0';
-                
+                const value = mintArgs.value+'';
+
                 // Prepare transaction parameters
                 const txParams = {
                     from: account,
                     value: value
                 };
+
+                console.log('Minting args for estimation:', {
+                    abi: mintArgs.abi,
+                    address: mintArgs.address,
+                    functionName: mintArgs.functionName,
+                    args: { request, attestationType, inviteCode },
+                    txParams: txParams
+                });
 
                 // Get gas estimate with a reasonable gas limit
                 let gasEstimate;
@@ -235,10 +246,14 @@ export function usePassportAttention({
                     // Use a default gas limit if estimation fails
                     gasEstimate = 300000; // Default gas limit
                 }
+                 console.log('Gas Estimate:', gasEstimate)
+                console.log('gasPrice:', gasPrice)
+                console.log('balance:', balance)
 
                 // Calculate total cost (gas * gasPrice + value)
                 const totalCost = BigInt(gasEstimate) * BigInt(gasPrice) + BigInt(value);
-                
+                console.log('totalCost:', totalCost)
+
                 // Check if user has enough balance
                 if (BigInt(balance) < totalCost) {
                     throw new Error(`Insufficient funds. Required: ${web3.utils.fromWei(totalCost.toString(), 'ether')} ETH, Available: ${web3.utils.fromWei(balance, 'ether')} ETH`);
@@ -251,8 +266,8 @@ export function usePassportAttention({
                     inviteCode
                 ).send({
                     ...txParams,
-                    gas: Math.floor(gasEstimate * 1.1), // Add 10% buffer to gas estimate
-                    gasPrice: gasPrice
+                    gas: Math.floor(Number(gasEstimate) * 1.1).toString(), // Add 10% buffer to gas estimate and convert to string
+                    gasPrice: gasPrice.toString()
                 });
 
                 console.log('Transaction hash:', tx.transactionHash);
@@ -271,7 +286,7 @@ export function usePassportAttention({
                 console.error('Mint transaction failed:', err);
                 setLoading(false);
                 setIsConfirming(false);
-                
+
                 // Enhanced error handling
                 let errorMessage = 'Transaction failed';
                 if (err.code === 4001) { // User rejected
@@ -285,11 +300,11 @@ export function usePassportAttention({
                 } else if (err.message?.includes('Insufficient funds')) {
                     errorMessage = err.message;
                 }
-                
+
                 throw new Error(errorMessage);
             }
         },
-        [account]
+        [account, web3]
     );
 
     /**
@@ -330,7 +345,7 @@ export function usePassportAttention({
                 ...res,
                 args: [request, attestationType, inviteCode]
             });
-            
+
             setLoading(false);
             return receipt;
         } catch (e: any) {
