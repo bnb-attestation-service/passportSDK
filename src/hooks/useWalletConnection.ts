@@ -12,6 +12,7 @@ declare global {
     }
 }
 
+
 export function useWalletConnection(env: EnvType = 'testnet') {
     const [account, setAccount] = useState<string | null>(null);
     const [currentNetwork, setCurrentNetwork] = useState<string>('');
